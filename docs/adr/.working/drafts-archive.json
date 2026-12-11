@@ -62,5 +62,29 @@
     "source": "panel",
     "archivedAt": "2026-11-13T00:18:28.705Z",
     "reason": "promoted"
+  },
+  {
+    "key": "prorick-my-ai-harness:5::c78334e6047a::0",
+    "adrPath": "docs/adr/0005-rename-chats-and-choose-a-model-from-a-searchable-picker.md",
+    "adrNumber": 5,
+    "questionText": "Should a chosen model apply to every chat, or should each chat remember its own?",
+    "draftText": "B",
+    "updatedAt": "2026-12-11T15:47:17.687Z",
+    "history": [
+      "A",
+      "A. When you start the new chat, you should be ablee to choose th",
+      "A. When you start the new chat, you should be ablee to choose a new ",
+      "A. When you start the new chat, you should be able to choose a new ",
+      "A. When you start the new chat, you should be able to choose the model ",
+      "A. When you start the new chat, you should be able to choose the model. Once  ",
+      "A. When you start the new chat, you should be able to choose the model. Once chat  ",
+      "A. When you start the new chat, you should be able to choose the model. Once cha ",
+      "A. When you start the new chat, you should be able to choose the model. Once  ",
+      "A. When you start the new chat, you should be able to choose the model. Once prompt has begun, that chat can stick with that specific model. "
+    ],
+    "totalOccurrences": 1,
+    "source": "panel",
+    "archivedAt": "2026-12-11T15:47:23.692Z",
+    "reason": "promoted"
   }
 ]
