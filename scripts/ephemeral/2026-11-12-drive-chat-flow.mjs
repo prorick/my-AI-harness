@@ -322,9 +322,11 @@ try {
   // The pencil in the sidebar renames any chat, not only the open one.
   const otherId = await js(`document.querySelector('.conv:not(.active) [data-rename]').dataset.rename`);
   await js(`document.querySelector('.conv:not(.active) [data-rename]').click()`);
+  const pencilOpened = await js(`({ open: document.getElementById('rename').open, value: document.getElementById('rename-input').value })`);
   await js(`(() => { const i = document.getElementById('rename-input'); i.value = 'Renamed from the sidebar'; i.dispatchEvent(new Event('input')); document.getElementById('rename-form').requestSubmit(); })()`);
   s = await saved();
-  check('the sidebar pencil renames a chat that is not open, and leaves the open one alone', s.conversations.find((c) => c.id === otherId).title === 'Renamed from the sidebar' && (await js(`document.getElementById('chat-title').textContent`)) === 'Arithmetic, with thinking');
+  check('the sidebar pencil renames a chat that is not open, and leaves the open one alone', s.conversations.find((c) => c.id === otherId).title === 'Renamed from the sidebar' && (await js(`document.getElementById('chat-title').textContent`)) === 'Arithmetic, with thinking', JSON.stringify({ pencilOpened, saved: s.conversations.map((c) => c.title), stillOpen: await js(`document.getElementById('rename').open`) }));
+  const otherTitle = s.conversations.find((c) => c.id === otherId).title;
 
   // --- the model picker (ADR-0005; real network: OpenRouter's public list) -----
   check('the model button starts on Auto', (await js(`document.getElementById('model-label').textContent`)) === 'Auto');
@@ -357,6 +359,23 @@ try {
   await js(`document.getElementById('model').click()`);
   await js(`document.querySelector('.picker-row').click()`); // Auto, at the top
   check('clicking Auto at the top goes back to letting OpenRouter choose', (await saved()).settings.model === 'openrouter/auto' && (await js(`document.getElementById('model-label').textContent`)) === 'Auto');
+
+  // --- each chat keeps its own model (ADR-0005, QST-MODEL-SCOPE = B) -----------
+  const label = () => js(`document.getElementById('model-label').textContent`);
+  const openChat = (title) => js(`[...document.querySelectorAll('.conv-open')].find((b) => b.textContent === ${JSON.stringify(title)}).click()`);
+  await js(`document.getElementById('model').click()`);
+  await js(`(() => { const i = document.getElementById('model-search'); i.value = 'anthropic/claude-sonnet-4.5'; i.dispatchEvent(new Event('input')); })()`);
+  await key('Enter');
+  await openChat(otherTitle);
+  check('another chat keeps the model it was using, not the one just chosen elsewhere', (await label()) === 'Auto', await label());
+  await say('still on auto?');
+  await until(`${notBusy} && window.__requests.at(-1).body.messages.at(-1).content === 'still on auto?'`);
+  check('…and its next message goes to that model', (await js(`window.__requests.at(-1).body.model`)) === 'openrouter/auto');
+  await openChat('Arithmetic, with thinking');
+  check('back in the first chat, its own choice is still there', (await label()) === 'claude-sonnet-4.5', await label());
+  await js(`document.getElementById('new-chat').click()`);
+  check('a new chat starts on the model chosen last', (await label()) === 'claude-sonnet-4.5', await label());
+  await openChat('Arithmetic, with thinking');
 
   check('no script errors, CSP violations or console errors during the run', problems.length === 0, problems.join(' | '));
 
@@ -417,5 +436,12 @@ process.exit(failed ? 1 : 0);
 //   back to Auto. First run stopped on a driver bug (a `target` variable
 //   declared twice); second run 53/53. Screenshots looked right except prices
 //   like "$1.4", fixed to "$1.40" before committing.
+// - Same day, after prorick answered QST-MODEL-SCOPE = B (each chat keeps its
+//   own model): checks that another chat keeps its model when one is chosen
+//   elsewhere, sends with it, and that a new chat starts on the last choice.
+//   First run crashed on a driver bug (looking a chat up by a title the rename
+//   step had changed). One run failed the sidebar-rename check once and never
+//   again in five more runs; the only plausible cause in the page (the dialog's
+//   asynchronous `close` event clearing the rename target) was removed. 57/57.
 // - Follow-up recorded in docs/TECHNICAL-DEBT.md ("The gate does not open a
 //   browser"): promote this to a real test.
