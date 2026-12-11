@@ -1,7 +1,7 @@
 // The page: wires the DOM to the store (store.js), the network (openrouter.js)
 // and the markdown renderer (render.js). State is one object, saved whole.
 
-import { STORAGE_KEY, DEFAULT_MODEL, createStore, createConversation, appendMessage, removeConversation, renameConversation, recentFirst } from './store.js';
+import { STORAGE_KEY, createStore, createConversation, appendMessage, removeConversation, renameConversation, recentFirst, modelFor, chooseModel } from './store.js';
 import { streamChatWithRetry, fetchModels, buildMessages, describeError, retryReason } from './openrouter.js';
 import { renderMarkdown } from './render.js';
 import { thinkingLabel, gist } from './thinking.js';
@@ -235,8 +235,9 @@ function render() {
   renderMessages();
   updateSend();
   els.think.setAttribute('aria-pressed', String(state.settings.thinking));
-  els.modelLabel.textContent = modelLabel(state.settings.model);
-  els.model.title = `Model: ${state.settings.model} — click to choose another`;
+  const model = modelFor(state, activeConv());
+  els.modelLabel.textContent = modelLabel(model);
+  els.model.title = `Model for this chat: ${model} — click to choose another`;
 }
 
 // While a reply streams, only its own node is repainted, at most once a frame.
@@ -276,7 +277,10 @@ function autosize() {
 /* ---------- talking to the model ---------- */
 
 async function reply(conv) {
-  const model = state.settings.model || DEFAULT_MODEL;
+  // The chat keeps the model it is sent with (ADR-0005, QST-MODEL-SCOPE = B);
+  // a chat saved before then adopts the current choice here.
+  const model = modelFor(state, conv);
+  conv.model = model;
   const outgoing = buildMessages(conv.messages, state.settings.systemPrompt);
   const msg = appendMessage(conv, { role: 'assistant', content: '', model });
   const controller = new AbortController();
@@ -491,7 +495,7 @@ function pickerStatus() {
 }
 
 function paintPicker({ keepHighlight = true } = {}) {
-  const current = state.settings.model;
+  const current = modelFor(state, activeConv());
   shownRows = pickerRows(models, els.modelSearch.value);
   if (!keepHighlight) highlighted = Math.max(0, shownRows.findIndex((m) => m.id === current));
   highlighted = Math.min(highlighted, Math.max(0, shownRows.length - 1));
@@ -539,11 +543,12 @@ function openPicker() {
   loadModels();
 }
 
-// The choice is the page's model from now on, for every chat, until changed
-// (ADR-0005). Each reply already records the model that wrote it.
-function chooseModel(model) {
+// The choice belongs to the open chat, and is what new chats start on
+// (ADR-0005, QST-MODEL-SCOPE = B). Each reply also records the model that
+// actually wrote it.
+function pickModel(model) {
   if (!model) return;
-  state.settings.model = model.id || DEFAULT_MODEL;
+  chooseModel(state, activeConv(), model.id);
   persist();
   els.picker.close();
   render();
@@ -564,12 +569,12 @@ els.modelSearch.addEventListener('keydown', (event) => {
     highlight(highlighted + moves[event.key]);
   } else if (event.key === 'Enter' && !event.isComposing) {
     event.preventDefault();
-    chooseModel(shownRows[highlighted]);
+    pickModel(shownRows[highlighted]);
   }
 });
 els.modelOptions.addEventListener('click', (event) => {
   const row = event.target.closest('[data-index]');
-  if (row) chooseModel(shownRows[Number(row.dataset.index)]);
+  if (row) pickModel(shownRows[Number(row.dataset.index)]);
 });
 els.modelOptions.addEventListener('pointermove', (event) => {
   const row = event.target.closest('[data-index]');
@@ -615,9 +620,9 @@ $('cancel-rename').addEventListener('click', () => els.rename.close());
 els.rename.addEventListener('click', (event) => {
   if (event.target === els.rename) els.rename.close();
 });
-els.rename.addEventListener('close', () => {
-  renaming = null;
-});
+// `renaming` is deliberately not cleared when the dialog closes: the browser
+// fires `close` later, as a separate task, so clearing it there could wipe the
+// id of a rename opened right after. Each opening sets it afresh.
 
 /* ---------- settings ---------- */
 

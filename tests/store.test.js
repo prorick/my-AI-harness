@@ -8,6 +8,8 @@ import {
   appendMessage,
   removeConversation,
   renameConversation,
+  chooseModel,
+  modelFor,
   recentFirst,
   titleFrom,
   TITLE_MAX,
@@ -169,6 +171,42 @@ test('clearing the name box does not leave a chat without a name; a pasted essay
   // Cut by characters: an emoji at the limit is kept whole, never half a surrogate pair.
   renameConversation(conv, `${'a'.repeat(TITLE_MAX - 1)}🚀🚀`);
   assert.equal(conv.title, `${'a'.repeat(TITLE_MAX - 1)}🚀`);
+});
+
+// ADR-0005, QST-MODEL-SCOPE = B: each chat keeps its own model.
+test('a model chosen in one chat stays with that chat; other chats keep theirs, and new chats start on it', () => {
+  const storage = new MemoryStorage();
+  const { state } = createStore(storage).load();
+  const claudeChat = createConversation({ id: 'claude' });
+  const gptChat = createConversation({ id: 'gpt' });
+  state.conversations.push(claudeChat, gptChat);
+
+  chooseModel(state, claudeChat, 'anthropic/claude-sonnet-4.5');
+  chooseModel(state, gptChat, 'openai/gpt-6-luna');
+  assert.equal(modelFor(state, claudeChat), 'anthropic/claude-sonnet-4.5', 'choosing in the GPT chat did not move the Claude chat');
+  assert.equal(modelFor(state, gptChat), 'openai/gpt-6-luna');
+  assert.equal(modelFor(state, null), 'openai/gpt-6-luna', 'a blank new chat starts on the last model chosen');
+
+  // Picking with no chat open (a blank "New chat") only sets what the next chat starts on.
+  chooseModel(state, null, 'openrouter/auto');
+  assert.equal(modelFor(state, claudeChat), 'anthropic/claude-sonnet-4.5');
+  assert.equal(modelFor(state, null), 'openrouter/auto');
+
+  createStore(storage).save(state);
+  const reloaded = createStore(storage).load().state;
+  assert.equal(modelFor(reloaded, reloaded.conversations.find((c) => c.id === 'claude')), 'anthropic/claude-sonnet-4.5', 'and it survives a reload');
+});
+
+test('a chat saved before chats had their own model uses the current choice, not nothing', () => {
+  const storage = new MemoryStorage();
+  storage.setItem(STORAGE_KEY, JSON.stringify({
+    settings: { apiKey: 'k', model: 'openai/gpt-6-luna' },
+    conversations: [{ id: 'old', title: 'Old', messages: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'hello', model: 'fake/served-1' }] }],
+  }));
+  const { state } = createStore(storage).load();
+  const old = state.conversations[0];
+  assert.equal(old.model, undefined);
+  assert.equal(modelFor(state, old), 'openai/gpt-6-luna', 'the model that served a reply is not mistaken for the one the chat asked for');
 });
 
 test('deleting the open conversation opens the most recently used one that is left', () => {

@@ -49,13 +49,18 @@ function normalize(raw) {
       if (m.noThinking === true) msg.noThinking = true;
       messages.push(msg);
     }
-    state.conversations.push({
+    const conv = {
       id: c.id,
       title: str(c.title).trim() || UNTITLED,
       createdAt: num(c.createdAt, now),
       updatedAt: num(c.updatedAt, now),
       messages,
-    });
+    };
+    // The model this chat talks to (ADR-0005, QST-MODEL-SCOPE = B). Chats
+    // saved before then have none and use the page's last choice.
+    const model = str(c.model).trim();
+    if (model) conv.model = model;
+    state.conversations.push(conv);
   }
   const active = str(raw.activeId, null);
   state.activeId = state.conversations.some((c) => c.id === active) ? active : null;
@@ -128,6 +133,23 @@ export function appendMessage(conv, message, now = Date.now()) {
   conv.updatedAt = now;
   if (firstUserMessage) conv.title = titleFrom(message.content);
   return message;
+}
+
+// Each chat keeps its own model (ADR-0005, QST-MODEL-SCOPE = B). The page's
+// `settings.model` is the last model chosen anywhere: what a new chat starts
+// on, and what an older chat with no model of its own uses.
+export function modelFor(state, conv) {
+  return conv?.model || state.settings.model || DEFAULT_MODEL;
+}
+
+// Choosing a model while a chat is open changes that chat — no other — and
+// becomes the starting model for new chats. With no chat open (a blank "New
+// chat"), it only sets what the next chat starts on.
+export function chooseModel(state, conv, id) {
+  const model = String(id).trim() || DEFAULT_MODEL;
+  state.settings.model = model;
+  if (conv) conv.model = model;
+  return model;
 }
 
 export const TITLE_MAX = 100;
