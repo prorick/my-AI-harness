@@ -249,13 +249,14 @@ If the script was successfully used, append as comments how, and what the outcom
 A simple chat harness: one clean, static chat page, served by GitHub Pages, that calls OpenRouter straight from the browser with the visitor's own API key and keeps conversations in localStorage. This is the product repo — the page lives in `src/`, its tests in `tests/`; there is no server and no build step.
 
 ### Current focus:
-The chat page is live at https://prorick.github.io/my-AI-harness/ and works with a real key (ADR-0001, Implemented). Showing the model's thinking is confirmed working with a real model (ADR-0002, Implemented). Built and deployed, each waiting on one real-world check: the installable, offline-opening app (ADR-0003 — needs one real install) and the automatic retry (ADR-0004 — needs to be seen against a real rate limit). Next milestone, in its own ADR: tools, so the harness can do more than chat.
+The chat page is live at https://prorick.github.io/my-AI-harness/ and works with a real key (ADR-0001, Implemented). Showing the model's thinking is confirmed working with a real model (ADR-0002, Implemented). Built and deployed, each waiting on one real-world check: the installable, offline-opening app (ADR-0003 — needs one real install) and the automatic retry (ADR-0004 — needs to be seen against a real rate limit). Renaming chats and the searchable model picker are built (ADR-0005 — one open question: page-wide model vs. per-chat). Next milestone, in its own ADR: tools, so the harness can do more than chat.
 
 ### Key decisions made:
 - Mission and architecture (static page, OpenRouter from the browser, localStorage, Pages via Actions publishing `src/`) — see `docs/adr/0001-*.md`
 - Showing the model's thinking (the model's own reasoning, collapsed to a gist; never an explanation written on its behalf) — see `docs/adr/0002-*.md`
 - Installable PWA that opens offline (service worker fetches network-first; never handles OpenRouter requests; the offline file list in `src/sw.js` is kept by hand and checked by `tests/pwa.test.js`) — see `docs/adr/0003-*.md`
 - Automatic retry of rate limits, timeouts and provider errors (up to 4 tries, only before any answer text is shown), with the findings on why "rate-limited upstream" happens — see `docs/adr/0004-*.md`
+- Renaming chats (a dialog, from the title or the sidebar pencil) and choosing the model from a searchable picker with price, context and a "thinks" tag; typed ids still accepted — see `docs/adr/0005-*.md`
 
 ### Open questions:
 ```bash
