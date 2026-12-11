@@ -46,12 +46,12 @@
         <button type="button" class="icon-btn" id="toggle-sidebar" aria-label="Show conversations">
           <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         </button>
-        <h1 id="chat-title">New chat</h1>
-        <label class="model">
-          <span class="sr-only">Model</span>
-          <input id="model" list="model-list" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="openrouter/auto">
-        </label>
-        <datalist id="model-list"></datalist>
+        <!-- Clicking the title renames the chat (ADR-0005). -->
+        <h1 class="chat-title"><button type="button" class="title-btn" id="chat-title" title="Rename this chat" disabled>New chat</button></h1>
+        <button type="button" class="model-btn" id="model" aria-haspopup="dialog" title="Choose the model">
+          <span class="sr-only">Model: </span><span id="model-label">Auto</span>
+          <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M6 8l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
       </header>
 
       <div class="notice" id="notice" role="status" hidden>
@@ -101,6 +101,32 @@
         <button type="button" class="btn danger" id="clear-all">Delete all conversations</button>
         <span class="spacer"></span>
         <button type="button" class="btn quiet" id="cancel-settings">Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- The model picker (ADR-0005): search OpenRouter's list, or type any model id. -->
+  <dialog class="dialog picker" id="model-picker" aria-labelledby="model-picker-title">
+    <div class="picker-head">
+      <h2 id="model-picker-title">Model</h2>
+      <input id="model-search" type="search" role="combobox" aria-controls="model-options" aria-expanded="true" aria-autocomplete="list"
+             placeholder="Search models, or type a model id" spellcheck="false" autocomplete="off" autocapitalize="off">
+    </div>
+    <ul class="picker-list" id="model-options" role="listbox" aria-label="Models"></ul>
+    <p class="picker-status" id="model-status" role="status"></p>
+  </dialog>
+
+  <dialog class="dialog" id="rename" aria-labelledby="rename-title">
+    <form id="rename-form">
+      <h2 id="rename-title">Rename chat</h2>
+      <label class="field">
+        <span class="sr-only">Name</span>
+        <input id="rename-input" class="plain" autocomplete="off" maxlength="200">
+      </label>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn quiet" id="cancel-rename">Cancel</button>
         <button type="submit" class="btn primary">Save</button>
       </div>
     </form>

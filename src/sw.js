@@ -28,6 +28,7 @@ const SHELL = [
   'js/markdown.js',
   'js/render.js',
   'js/thinking.js',
+  'js/models.js',
   'icons/icon.svg',
   'icons/icon-192.png',
   'icons/icon-512.png',

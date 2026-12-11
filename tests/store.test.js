@@ -7,8 +7,10 @@ import {
   createConversation,
   appendMessage,
   removeConversation,
+  renameConversation,
   recentFirst,
   titleFrom,
+  TITLE_MAX,
 } from '../src/js/store.js';
 
 // A stand-in for window.localStorage: same three methods, same string-only
@@ -133,6 +135,40 @@ test('a conversation is titled from the first message, on one line, cut at a wor
 
   assert.equal(titleFrom('Hi'), 'Hi');
   assert.equal(titleFrom('a'.repeat(80)), `${'a'.repeat(48)}…`, 'one long word is cut hard');
+});
+
+test('a renamed chat keeps its new name through more messages and a reload, and keeps its place in the list', () => {
+  const storage = new MemoryStorage();
+  const store = createStore(storage);
+  const { state } = store.load();
+  const older = createConversation({ id: 'older', now: 100 });
+  const renamed = createConversation({ id: 'renamed', now: 200 });
+  appendMessage(renamed, { role: 'user', content: 'help me plan the thing' }, 200);
+  state.conversations.push(older, renamed);
+
+  assert.equal(renameConversation(renamed, '  Trip\n to   Lisbon  '), true);
+  assert.equal(renamed.title, 'Trip to Lisbon', 'one line, spaces tidied');
+  assert.equal(renamed.updatedAt, 200, 'renaming is not using the chat, so it does not jump to the top');
+
+  appendMessage(renamed, { role: 'assistant', content: 'Sure.' }, 300);
+  appendMessage(renamed, { role: 'user', content: 'what about hotels' }, 400);
+  store.save(state);
+  const reloaded = createStore(storage).load().state;
+  assert.equal(reloaded.conversations.find((c) => c.id === 'renamed').title, 'Trip to Lisbon');
+});
+
+test('clearing the name box does not leave a chat without a name; a pasted essay is cut short', () => {
+  const conv = createConversation({ id: 'c1' });
+  appendMessage(conv, { role: 'user', content: 'hello' });
+  assert.equal(renameConversation(conv, '   \n '), false);
+  assert.equal(conv.title, 'hello');
+
+  renameConversation(conv, `${'word '.repeat(60)}`);
+  assert.ok([...conv.title].length <= TITLE_MAX);
+  assert.ok(!conv.title.endsWith(' '));
+  // Cut by characters: an emoji at the limit is kept whole, never half a surrogate pair.
+  renameConversation(conv, `${'a'.repeat(TITLE_MAX - 1)}🚀🚀`);
+  assert.equal(conv.title, `${'a'.repeat(TITLE_MAX - 1)}🚀`);
 });
 
 test('deleting the open conversation opens the most recently used one that is left', () => {

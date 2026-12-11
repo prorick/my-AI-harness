@@ -1,10 +1,11 @@
 // The page: wires the DOM to the store (store.js), the network (openrouter.js)
 // and the markdown renderer (render.js). State is one object, saved whole.
 
-import { STORAGE_KEY, DEFAULT_MODEL, createStore, createConversation, appendMessage, removeConversation, recentFirst } from './store.js';
+import { STORAGE_KEY, DEFAULT_MODEL, createStore, createConversation, appendMessage, removeConversation, renameConversation, recentFirst } from './store.js';
 import { streamChatWithRetry, fetchModels, buildMessages, describeError, retryReason } from './openrouter.js';
 import { renderMarkdown } from './render.js';
 import { thinkingLabel, gist } from './thinking.js';
+import { pickerRows, modelLabel, modelDetails } from './models.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -12,7 +13,14 @@ const els = {
   conversations: $('conversations'),
   title: $('chat-title'),
   model: $('model'),
-  modelList: $('model-list'),
+  modelLabel: $('model-label'),
+  picker: $('model-picker'),
+  modelSearch: $('model-search'),
+  modelOptions: $('model-options'),
+  modelStatus: $('model-status'),
+  rename: $('rename'),
+  renameInput: $('rename-input'),
+  renameSave: document.querySelector('#rename-form [type="submit"]'),
   notice: $('notice'),
   noticeText: $('notice-text'),
   messages: $('messages'),
@@ -72,6 +80,20 @@ function showNotice(text) {
 
 /* ---------- rendering ---------- */
 
+const SVG = 'http://www.w3.org/2000/svg';
+function pencilIcon() {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('width', '15');
+  svg.setAttribute('height', '15');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(SVG, 'path');
+  path.setAttribute('d', 'M12.6 4.4l3 3M4 16l.7-3.4 9-9a1.4 1.4 0 0 1 2 0l1 1a1.4 1.4 0 0 1 0 2l-9 9z');
+  for (const [name, value] of [['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.5'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round']]) path.setAttribute(name, value);
+  svg.append(path);
+  return svg;
+}
+
 function renderSidebar() {
   const rows = recentFirst(state.conversations).map((conv) => {
     const row = make('div', conv.id === state.activeId ? 'conv active' : 'conv');
@@ -80,11 +102,18 @@ function renderSidebar() {
     open.dataset.open = conv.id;
     open.title = conv.title;
     if (conv.id === state.activeId) open.setAttribute('aria-current', 'true');
-    const del = make('button', 'conv-del', '×');
+    const rename = make('button', 'conv-act conv-rename');
+    rename.type = 'button';
+    rename.dataset.rename = conv.id;
+    rename.setAttribute('aria-label', `Rename “${conv.title}”`);
+    rename.title = 'Rename';
+    rename.append(pencilIcon());
+    const del = make('button', 'conv-act conv-del', '×');
     del.type = 'button';
     del.dataset.del = conv.id;
     del.setAttribute('aria-label', `Delete “${conv.title}”`);
-    row.append(open, del);
+    del.title = 'Delete';
+    row.append(open, rename, del);
     return row;
   });
   els.conversations.replaceChildren(...(rows.length ? rows : [make('p', 'conv-empty', 'No conversations yet.')]));
@@ -189,6 +218,8 @@ function messageEl(message, index, conv) {
 function renderMessages() {
   const conv = activeConv();
   els.title.textContent = conv ? conv.title : 'New chat';
+  // A chat exists, and can be renamed, once its first message is sent.
+  els.title.disabled = !conv;
   document.title = conv ? `${conv.title} · Harness` : 'Harness';
   liveBody = null;
   liveThinking = null;
@@ -204,6 +235,8 @@ function render() {
   renderMessages();
   updateSend();
   els.think.setAttribute('aria-pressed', String(state.settings.thinking));
+  els.modelLabel.textContent = modelLabel(state.settings.model);
+  els.model.title = `Model: ${state.settings.model} — click to choose another`;
 }
 
 // While a reply streams, only its own node is repainted, at most once a frame.
@@ -381,8 +414,11 @@ $('new-chat').addEventListener('click', () => {
 
 els.conversations.addEventListener('click', (event) => {
   const open = event.target.closest('[data-open]');
+  const rename = event.target.closest('[data-rename]');
   const del = event.target.closest('[data-del]');
-  if (open) {
+  if (rename) {
+    openRename(rename.dataset.rename);
+  } else if (open) {
     state.activeId = open.dataset.open;
     persist();
     closeSidebar();
@@ -420,31 +456,167 @@ els.messages.addEventListener('click', (event) => {
   else if (action === 'copy-code') copyText(button.closest('.code')?.querySelector('pre code')?.textContent ?? '', button);
 });
 
-// Model picker: free text with suggestions. The list is fetched the first time
-// the field is used, not on every page load.
-let modelsRequested = false;
-els.model.addEventListener('focus', async () => {
-  els.model.select();
-  if (modelsRequested) return;
-  modelsRequested = true;
+/* ---------- model picker (ADR-0005) ---------- */
+
+// OpenRouter's list is fetched the first time the picker opens, not on every
+// page load, and kept for the life of the tab.
+let models = [];
+let modelsState = 'idle'; // 'idle' | 'loading' | 'loaded' | 'failed'
+let shownRows = [];
+let highlighted = 0;
+
+async function loadModels() {
+  if (modelsState === 'loading' || modelsState === 'loaded') return;
+  modelsState = 'loading';
+  paintPicker();
   try {
-    const models = await fetchModels();
-    els.modelList.replaceChildren(
-      ...models.map((m) => {
-        const option = document.createElement('option');
-        option.value = m.id;
-        option.label = m.name;
-        return option;
-      }),
-    );
+    models = await fetchModels();
+    modelsState = 'loaded';
   } catch {
-    modelsRequested = false; // typing a model id by hand still works; try again next time
+    modelsState = 'failed'; // the next opening tries again
+  }
+  if (els.picker.open) {
+    paintPicker({ keepHighlight: false });
+    scrollHighlightIntoView('center');
+  }
+}
+
+function pickerStatus() {
+  const query = els.modelSearch.value.trim();
+  if (modelsState === 'loading') return 'Loading OpenRouter’s models…';
+  if (modelsState === 'failed') return 'Could not load OpenRouter’s model list. You can still type a model id, like anthropic/claude-sonnet-4.5.';
+  if (!shownRows.length) return `No model matches “${query}”.`;
+  if (!query && models.length) return `${models.length} models · prices are per million tokens`;
+  return '';
+}
+
+function paintPicker({ keepHighlight = true } = {}) {
+  const current = state.settings.model;
+  shownRows = pickerRows(models, els.modelSearch.value);
+  if (!keepHighlight) highlighted = Math.max(0, shownRows.findIndex((m) => m.id === current));
+  highlighted = Math.min(highlighted, Math.max(0, shownRows.length - 1));
+  els.modelOptions.replaceChildren(
+    ...shownRows.map((model, index) => {
+      const row = make('li', model.id === current ? 'picker-row current' : 'picker-row');
+      row.id = `model-option-${index}`;
+      row.dataset.index = String(index);
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', String(index === highlighted));
+      const name = make('div', 'picker-name');
+      name.append(make('span', 'picker-title', model.name));
+      if (model.reasoning) name.append(make('span', 'tag', 'thinks'));
+      if (model.id === current) name.append(make('span', 'tag in-use', 'in use'));
+      row.append(name, make('div', 'picker-details', modelDetails(model)));
+      return row;
+    }),
+  );
+  if (shownRows.length) els.modelSearch.setAttribute('aria-activedescendant', `model-option-${highlighted}`);
+  else els.modelSearch.removeAttribute('aria-activedescendant');
+  els.modelStatus.textContent = pickerStatus();
+}
+
+function scrollHighlightIntoView(block = 'nearest') {
+  document.getElementById(`model-option-${highlighted}`)?.scrollIntoView({ block });
+}
+
+function highlight(index) {
+  if (!shownRows.length) return;
+  const next = Math.max(0, Math.min(shownRows.length - 1, index));
+  document.getElementById(`model-option-${highlighted}`)?.setAttribute('aria-selected', 'false');
+  highlighted = next;
+  document.getElementById(`model-option-${highlighted}`)?.setAttribute('aria-selected', 'true');
+  els.modelSearch.setAttribute('aria-activedescendant', `model-option-${highlighted}`);
+  scrollHighlightIntoView();
+}
+
+function openPicker() {
+  closeSidebar();
+  els.modelSearch.value = '';
+  paintPicker({ keepHighlight: false });
+  els.picker.showModal();
+  els.modelSearch.focus();
+  scrollHighlightIntoView('center');
+  loadModels();
+}
+
+// The choice is the page's model from now on, for every chat, until changed
+// (ADR-0005). Each reply already records the model that wrote it.
+function chooseModel(model) {
+  if (!model) return;
+  state.settings.model = model.id || DEFAULT_MODEL;
+  persist();
+  els.picker.close();
+  render();
+  els.input.focus();
+}
+
+els.model.addEventListener('click', openPicker);
+els.modelSearch.addEventListener('input', () => {
+  highlighted = 0;
+  paintPicker();
+  els.modelOptions.scrollTop = 0;
+});
+els.modelSearch.addEventListener('keydown', (event) => {
+  const page = Math.max(1, Math.floor(els.modelOptions.clientHeight / 56));
+  const moves = { ArrowDown: 1, ArrowUp: -1, PageDown: page, PageUp: -page };
+  if (event.key in moves) {
+    event.preventDefault();
+    highlight(highlighted + moves[event.key]);
+  } else if (event.key === 'Enter' && !event.isComposing) {
+    event.preventDefault();
+    chooseModel(shownRows[highlighted]);
   }
 });
-els.model.addEventListener('change', () => {
-  state.settings.model = els.model.value.trim() || DEFAULT_MODEL;
-  els.model.value = state.settings.model;
-  persist();
+els.modelOptions.addEventListener('click', (event) => {
+  const row = event.target.closest('[data-index]');
+  if (row) chooseModel(shownRows[Number(row.dataset.index)]);
+});
+els.modelOptions.addEventListener('pointermove', (event) => {
+  const row = event.target.closest('[data-index]');
+  if (row && Number(row.dataset.index) !== highlighted) highlight(Number(row.dataset.index));
+});
+els.picker.addEventListener('click', (event) => {
+  if (event.target === els.picker) els.picker.close();
+});
+
+/* ---------- renaming a chat (ADR-0005) ---------- */
+
+// The chat being renamed, by id: by the time Save is pressed the chat may
+// have been deleted, here or in another tab.
+let renaming = null;
+
+function openRename(id) {
+  const conv = state.conversations.find((c) => c.id === id);
+  if (!conv) return;
+  closeSidebar();
+  renaming = id;
+  els.renameInput.value = conv.title;
+  els.renameSave.disabled = false;
+  els.rename.showModal();
+  els.renameInput.select();
+}
+
+els.title.addEventListener('click', () => {
+  if (state.activeId) openRename(state.activeId);
+});
+els.renameInput.addEventListener('input', () => {
+  els.renameSave.disabled = !els.renameInput.value.trim();
+});
+$('rename-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const conv = state.conversations.find((c) => c.id === renaming);
+  if (conv && renameConversation(conv, els.renameInput.value)) {
+    persist();
+    render();
+  }
+  els.rename.close();
+});
+$('cancel-rename').addEventListener('click', () => els.rename.close());
+els.rename.addEventListener('click', (event) => {
+  if (event.target === els.rename) els.rename.close();
+});
+els.rename.addEventListener('close', () => {
+  renaming = null;
 });
 
 /* ---------- settings ---------- */
@@ -540,7 +712,6 @@ window.addEventListener('appinstalled', () => {
 window.addEventListener('storage', (event) => {
   if (event.key !== STORAGE_KEY || active) return;
   state = store.load().state;
-  els.model.value = state.settings.model;
   render();
 });
 
@@ -556,6 +727,5 @@ if (loaded.problem === 'unreadable') {
   showNotice('This browser is blocking storage for the page, so conversations and your key will not be saved.');
 }
 
-els.model.value = state.settings.model;
 render();
 autosize();

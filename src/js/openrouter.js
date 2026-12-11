@@ -176,8 +176,22 @@ export async function fetchModels({ fetchImpl = globalThis.fetch, signal } = {})
       const outputs = m.architecture?.output_modalities;
       return !Array.isArray(outputs) || outputs.includes('text');
     })
-    .map((m) => ({ id: m.id, name: typeof m.name === 'string' && m.name ? m.name : m.id }))
+    .map((m) => ({
+      id: m.id,
+      name: typeof m.name === 'string' && m.name ? m.name : m.id,
+      contextLength: Number.isFinite(m.context_length) && m.context_length > 0 ? m.context_length : null,
+      // Dollars per million tokens. Routers list "-1" because the price is
+      // whatever model they pick, so a price that is not a real number is unknown.
+      promptPrice: perMillion(m.pricing?.prompt),
+      completionPrice: perMillion(m.pricing?.completion),
+      reasoning: Array.isArray(m.supported_parameters) && m.supported_parameters.includes('reasoning'),
+    }))
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function perMillion(perToken) {
+  const n = Number(perToken);
+  return perToken != null && perToken !== '' && Number.isFinite(n) && n >= 0 ? Math.round(n * 1e6 * 1e6) / 1e6 : null;
 }
 
 /* ---------- automatic retry (ADR-0004) ---------- */

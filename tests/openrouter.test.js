@@ -198,11 +198,52 @@ test('the model picker lists text models by name and leaves out speech and image
       }),
       { status: 200 },
     );
-  assert.deepEqual(await fetchModels({ fetchImpl }), [
-    { id: 'b/no-arch', name: 'b/no-arch' },
-    { id: 'm/multi', name: 'Multi' },
-    { id: 'z/writer', name: 'Zed Writer' },
-  ]);
+  assert.deepEqual(
+    (await fetchModels({ fetchImpl })).map((m) => [m.id, m.name]),
+    [
+      ['b/no-arch', 'b/no-arch'],
+      ['m/multi', 'Multi'],
+      ['z/writer', 'Zed Writer'],
+    ],
+  );
+});
+
+test('each listed model carries its price per million tokens, its context size and whether it can think', async () => {
+  // Entries as OpenRouter's /models sends them (trimmed), November 2026.
+  const fetchImpl = async () =>
+    new Response(
+      JSON.stringify({
+        data: [
+          {
+            id: 'openai/gpt-6-luna',
+            name: 'OpenAI: GPT-6 Luna',
+            context_length: 1050000,
+            pricing: { prompt: '0.0000001', completion: '0.0000005' },
+            supported_parameters: ['max_tokens', 'reasoning', 'tools'],
+            architecture: { output_modalities: ['text'] },
+          },
+          {
+            id: 'meta/muse-ember-1.1:free',
+            name: 'Meta: Muse Ember 1.1 (free)',
+            context_length: 131072,
+            pricing: { prompt: '0', completion: '0' },
+            supported_parameters: ['max_tokens'],
+            architecture: { output_modalities: ['text'] },
+          },
+          // A router's price depends on the model it picks, so it lists -1.
+          { id: 'openrouter/auto', name: 'Auto Router', context_length: 2000000, pricing: { prompt: '-1', completion: '-1' } },
+        ],
+      }),
+      { status: 200 },
+    );
+  const byId = Object.fromEntries((await fetchModels({ fetchImpl })).map((m) => [m.id, m]));
+  assert.deepEqual(
+    { in: byId['openai/gpt-6-luna'].promptPrice, out: byId['openai/gpt-6-luna'].completionPrice, ctx: byId['openai/gpt-6-luna'].contextLength, thinks: byId['openai/gpt-6-luna'].reasoning },
+    { in: 0.1, out: 0.5, ctx: 1050000, thinks: true },
+  );
+  assert.equal(byId['meta/muse-ember-1.1:free'].promptPrice, 0);
+  assert.equal(byId['meta/muse-ember-1.1:free'].reasoning, false);
+  assert.equal(byId['openrouter/auto'].promptPrice, null, 'a router’s -1 is an unknown price, not a negative one');
 });
 
 /* ---------- automatic retry (ADR-0004) ---------- */

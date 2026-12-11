@@ -130,6 +130,20 @@ export function appendMessage(conv, message, now = Date.now()) {
   return message;
 }
 
+export const TITLE_MAX = 100;
+
+// Renames a conversation to what the person typed, on one line. A blank name
+// changes nothing (returns false), so clearing the box cannot leave a chat
+// without a title. Renaming is not using the chat: it keeps its place in the
+// sidebar, which is ordered by last use.
+export function renameConversation(conv, title) {
+  // Cut by characters, not UTF-16 units, so an emoji at the limit is not split.
+  const flat = [...String(title).replace(/\s+/g, ' ').trim()].slice(0, TITLE_MAX).join('').trimEnd();
+  if (!flat) return false;
+  conv.title = flat;
+  return true;
+}
+
 export function recentFirst(conversations) {
   return [...conversations].sort((a, b) => b.updatedAt - a.updatedAt);
 }
