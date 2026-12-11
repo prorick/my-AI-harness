@@ -300,12 +300,63 @@ try {
   check('Chrome finds nothing that would stop the page being installed', installability.installabilityErrors.length === 0, JSON.stringify(installability.installabilityErrors));
   await shot('drive-7-think-switch.png');
 
-  // --- the model list (real network: OpenRouter's public endpoint) -----------
-  // A scripted .focus() fires no `focus` event here: a headless page does not
-  // hold window focus (see 2026-11-12-probe-model-list.mjs). Dispatch it.
-  await js(`document.getElementById('model').dispatchEvent(new FocusEvent('focus'))`);
-  const gotModels = await until(`document.querySelectorAll('#model-list option').length > 50`, 15000);
-  check('the model picker fills from OpenRouter’s live list (real request, through the CSP)', gotModels, `${await js(`document.querySelectorAll('#model-list option').length`)} models`);
+  // --- renaming a chat (ADR-0005) ----------------------------------------------
+  const order = () => js(`[...document.querySelectorAll('.conv-open')].map((b) => b.textContent)`);
+  const orderBefore = await order();
+  await js(`document.getElementById('chat-title').click()`);
+  check(
+    'clicking the chat title opens Rename with the current name selected',
+    await js(`document.getElementById('rename').open && document.getElementById('rename-input').value === 'think about 5 + 5' && document.getElementById('rename-input').selectionEnd - document.getElementById('rename-input').selectionStart === 'think about 5 + 5'.length`),
+  );
+  await js(`(() => { const i = document.getElementById('rename-input'); i.value = '   '; i.dispatchEvent(new Event('input')); })()`);
+  check('a blank name cannot be saved', await js(`document.querySelector('#rename-form [type=submit]').disabled`));
+  await js(`(() => { const i = document.getElementById('rename-input'); i.value = '  Arithmetic,\\n  with thinking '; i.dispatchEvent(new Event('input')); })()`);
+  await shot('drive-9-rename.png');
+  await js(`document.getElementById('rename-form').requestSubmit()`);
+  s = await saved();
+  check(
+    'saving renames it in the title, the sidebar, the tab and storage, on one line',
+    !(await js(`document.getElementById('rename').open`)) && (await js(`document.getElementById('chat-title').textContent`)) === 'Arithmetic, with thinking' && (await js(`document.querySelector('.conv.active .conv-open').textContent`)) === 'Arithmetic, with thinking' && (await js(`document.title`)) === 'Arithmetic, with thinking · Harness' && s.conversations.find((c) => c.id === s.activeId).title === 'Arithmetic, with thinking',
+  );
+  check('renaming does not move the chat in the list', JSON.stringify((await order()).map((t, i) => (t === 'Arithmetic, with thinking' ? orderBefore[i] : t))) === JSON.stringify(orderBefore), JSON.stringify(await order()));
+  // The pencil in the sidebar renames any chat, not only the open one.
+  const otherId = await js(`document.querySelector('.conv:not(.active) [data-rename]').dataset.rename`);
+  await js(`document.querySelector('.conv:not(.active) [data-rename]').click()`);
+  await js(`(() => { const i = document.getElementById('rename-input'); i.value = 'Renamed from the sidebar'; i.dispatchEvent(new Event('input')); document.getElementById('rename-form').requestSubmit(); })()`);
+  s = await saved();
+  check('the sidebar pencil renames a chat that is not open, and leaves the open one alone', s.conversations.find((c) => c.id === otherId).title === 'Renamed from the sidebar' && (await js(`document.getElementById('chat-title').textContent`)) === 'Arithmetic, with thinking');
+
+  // --- the model picker (ADR-0005; real network: OpenRouter's public list) -----
+  check('the model button starts on Auto', (await js(`document.getElementById('model-label').textContent`)) === 'Auto');
+  await js(`document.getElementById('model').click()`);
+  check('it opens the picker with Auto marked as in use', await js(`document.getElementById('model-picker').open && document.querySelector('.picker-row.current .picker-title')?.textContent === 'Auto'`));
+  const gotModels = await until(`document.querySelectorAll('.picker-row').length > 50`, 15000);
+  check('the picker fills from OpenRouter’s live list (real request, through the CSP)', gotModels, `${await js(`document.querySelectorAll('.picker-row').length`)} rows · ${await js(`document.getElementById('model-status').textContent`)}`);
+  await shot('drive-10-picker.png');
+  await js(`(() => { const i = document.getElementById('model-search'); i.value = 'sonnet 4.5'; i.dispatchEvent(new Event('input')); })()`);
+  const found = await js(`[...document.querySelectorAll('.picker-row .picker-details')].map((d) => d.textContent.split(' · ')[0])`);
+  check('searching “sonnet 4.5” finds that model', found.includes('anthropic/claude-sonnet-4.5'), found.join(', '));
+  await shot('drive-11-picker-search.png');
+  const key = (k) => js(`document.getElementById('model-search').dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true, cancelable: true }))`);
+  const sonnetRow = found.indexOf('anthropic/claude-sonnet-4.5');
+  for (let i = 0; i < sonnetRow; i++) await key('ArrowDown');
+  await key('Enter');
+  s = await saved();
+  check(
+    'arrow keys and Enter choose it: the picker closes, the button names it, and it is saved',
+    !(await js(`document.getElementById('model-picker').open`)) && (await js(`document.getElementById('model-label').textContent`)) === 'claude-sonnet-4.5' && s.settings.model === 'anthropic/claude-sonnet-4.5',
+  );
+  await say('a question for the chosen model');
+  await until(`${notBusy} && window.__requests.at(-1).body.messages.at(-1).content === 'a question for the chosen model'`);
+  check('the next message is sent to the chosen model', (await js(`window.__requests.at(-1).body.model`)) === 'anthropic/claude-sonnet-4.5');
+  await js(`document.getElementById('model').click()`);
+  await js(`(() => { const i = document.getElementById('model-search'); i.value = 'acme/brand-new-1'; i.dispatchEvent(new Event('input')); })()`);
+  check('a model id the list does not have is offered as typed', await js(`document.querySelectorAll('.picker-row').length === 1 && document.querySelector('.picker-row .picker-details').textContent === 'Use this model id as typed'`));
+  await key('Enter');
+  check('…and can be chosen', (await saved()).settings.model === 'acme/brand-new-1');
+  await js(`document.getElementById('model').click()`);
+  await js(`document.querySelector('.picker-row').click()`); // Auto, at the top
+  check('clicking Auto at the top goes back to letting OpenRouter choose', (await saved()).settings.model === 'openrouter/auto' && (await js(`document.getElementById('model-label').textContent`)) === 'Auto');
 
   check('no script errors, CSP violations or console errors during the run', problems.length === 0, problems.join(' | '));
 
@@ -314,7 +365,7 @@ try {
   await serverGone;
   const serverDown = await fetch(APP).then(() => false, () => true);
   await cdp('Page.reload');
-  const opened = await until(`document.querySelectorAll('.msg').length > 0 && document.getElementById('chat-title').textContent === 'think about 5 + 5'`, 8000);
+  const opened = await until(`document.querySelectorAll('.msg').length > 0 && document.getElementById('chat-title').textContent === 'Arithmetic, with thinking'`, 8000);
   check('with the web server gone, a reload still opens the page with its saved conversation', serverDown && opened, `server down: ${serverDown}`);
   check('…styled, and with its scripts running', await js(`getComputedStyle(document.querySelector('.sidebar')).display === 'flex' && document.getElementById('think').getAttribute('aria-pressed') === 'false'`));
   await shot('drive-8-offline.png');
@@ -358,5 +409,13 @@ process.exit(failed ? 1 : 0);
 //   shape of the failure prorick reported from the live page — and whose
 //   second try answers. 40/40: the page showed the "trying again" note, then
 //   the answer, with two requests and nothing kept from the failed try.
+// - 2026-12-11, for renaming and the model picker (ADR-0005): the old
+//   suggestion-list check is replaced by checks that rename from the title and
+//   the sidebar pencil, open the picker, wait for OpenRouter's live list (464
+//   models), search "sonnet 4.5", choose it with arrow keys and Enter, and
+//   confirm the next request carries that model; then a typed unknown id, then
+//   back to Auto. First run stopped on a driver bug (a `target` variable
+//   declared twice); second run 53/53. Screenshots looked right except prices
+//   like "$1.4", fixed to "$1.40" before committing.
 // - Follow-up recorded in docs/TECHNICAL-DEBT.md ("The gate does not open a
 //   browser"): promote this to a real test.
