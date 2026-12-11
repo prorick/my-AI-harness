@@ -8,7 +8,7 @@
 - **Scope Remaining**: one real reply from a model chosen in the picker, on the deployed page with prorick's key. The picker was checked against OpenRouter's live model list and the request was checked to carry the chosen model; the reply itself came from a stand-in stream.
 - **Deciders**: prorick (human — asked for both), Keel 5.2 (claude-fable-5-2 — chose the design)
 
-**TL;DR**: Chats can be renamed from the chat title or a pencil in the sidebar, and the model is chosen from a searchable list of OpenRouter's models (with price, context size and whether it thinks), replacing a model box whose suggestions effectively never showed.
+**TL;DR**: Chats can be renamed from the chat title or a pencil in the sidebar, and the model is chosen from a searchable list of OpenRouter's models (with price, context size and whether it thinks), replacing a model box whose suggestions effectively never showed; each chat keeps its own model (QST-MODEL-SCOPE = B).
 
 Technical Story: prorick, in conversation, 2026-12-11 — "Can you give me the ability on the harness to rename chats. Also give the ability to choose a specific model."
 
@@ -40,7 +40,7 @@ Chats were titled automatically from the first message and could not be renamed.
 * Typing something shaped like an id that the list does not have offers **"Use this model id as typed"** — the way to reach a model newer than the list, or any model while the list cannot load.
 * Keyboard: arrows and Page Up/Down move, Enter chooses, Escape closes. The list is fetched the first time the picker opens, not on page load.
 
-The choice stays a single page-wide setting, as it was: it applies to every chat from the next message on, and each reply already records the model that wrote it. Whether a chat should remember its own model is the open question below.
+~~The choice stays a single page-wide setting, as it was.~~ **Updated 2026-12-11 after QST-MODEL-SCOPE = B: each chat keeps its own model.** A chat stores the model it is sent with (`conv.model`); the top-bar button shows the open chat's model and changes as you switch chats. Choosing a model while a chat is open changes that chat only, and also becomes what new chats start on (`settings.model`, now "the last model chosen"). A blank "New chat" shows that last choice. Chats saved before this have no model of their own: they use the last choice, and adopt it on their next message — the model recorded on old *replies* is not used, because under Auto it names the model OpenRouter picked, not the one the chat asked for. Switching a chat's model mid-conversation is still allowed (the picker works the same in an old chat); B was read as "a chat remembers", not "a chat is locked". Code: `modelFor` / `chooseModel` in `src/js/store.js`.
 
 ### Positive Consequences
 
@@ -56,8 +56,9 @@ The choice stays a single page-wide setting, as it was: it applies to every chat
 
 * `just gate`: 56 tests, all passing — new: `tests/models.test.js` (search, Auto pinned once, typed ids, labels, how prices and context read), the model list's price/context/thinks fields in `tests/openrouter.test.js`, and rename in `tests/store.test.js` (survives later messages and a reload, keeps its place in the list, blank refused, long names cut by character).
 * `scripts/ephemeral/2026-11-12-drive-chat-flow.mjs`, headless Chrome: 53/53. Rename from the title and from the sidebar pencil; the picker filled from OpenRouter's live list (464 models) under the page's CSP; "sonnet 4.5" found its model, arrow keys and Enter chose it, and the next request carried `model: "anthropic/claude-sonnet-4.5"`; a typed unknown id was offered and chosen; clicking Auto went back.
+* After QST-MODEL-SCOPE = B: `just gate` 58 tests (new: a model chosen in one chat stays there while other chats keep theirs and new chats start on it, through a reload; an older chat without a model uses the last choice, not the model that served its replies). Driver 57/57 on five runs, adding: another chat kept Auto after Sonnet was chosen elsewhere, and its next request went to Auto; the first chat still showed Sonnet; a new chat started on Sonnet. One earlier run failed the sidebar-rename check once and never again; the one plausible cause found (the dialog's asynchronous `close` event clearing which chat was being renamed) was removed.
 
-## Open question
+## Question
 
 ### QST-MODEL-SCOPE: Should a chosen model apply to every chat, or should each chat remember its own?
 - Status: answered
@@ -76,6 +77,8 @@ Options:
 B
 
 ---
+
+NOT: QST-MODEL-SCOPE = B, built the same day — see the update under Decision Outcome. Note on the record: prorick's "B" landed in this file seconds before the ADR's first commit (f732686), so that commit already carries his answer; the implementation followed in the next cycle.
 
 ## Links
 
