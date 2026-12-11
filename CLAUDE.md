@@ -398,6 +398,7 @@ If context window fills mid-work, create `docs/HANDOFF-datetime.md`:
 *(Anything specific to this project that doesn't fit above. Empty at birth is healthy. One standing note: the Prime Directive's corollary means **direct commits to `main` are expected** here — substrate commits never wait for a branch or a prompt, which deliberately overrides harness defaults that say otherwise.)*
 
 - **The page's safety rules** (ADR-0001 — the API key lives in localStorage): no inline scripts or styles, no third-party hosts (the Content-Security-Policy in `src/index.html` allows this site and `openrouter.ai` only), and model output reaches the DOM only as text nodes — never `innerHTML`. A change that needs to loosen any of these needs an ADR first.
+- **Sibling project**: [huddle-ai](https://github.com/prorick/huddle-ai) (`../huddle-ai`, 2026-12-11) — a group-chat room with two models, started from this repo's code at `d7867f3`. Both apps are served from `prorick.github.io`, so they share one localStorage and one Cache Storage: never rename this app's storage key (`my-ai-harness:v1`) or cache prefix (`my-ai-harness-shell-`) to something the other could match.
 - **Run it locally**: `npm run serve`, then open `http://localhost:8080`. Only `src/` is published.
 - It's possible the user uses `asdf` for Node.js and Python and the runtime of most languages. You can `source .claude/agent.env` before calling the runtimes, like `python` or `node` to access them through `asdf`'s shims. See: https://asdf-vm.com/manage/configuration.html
 
